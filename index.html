@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Arrow maze</title>
+<meta name="claude:search" content="A 3D snake-arrow puzzle game for phones: the board is a maze of winding coloured lines, each ending in an arrowhead. Tap a line and it slithers off the board headfirst if nothing blocks its head; hit another line and you lose a heart. 40 levels on growing grids, with combos, stars and a saved score. Similar to Arrow Escape and snake arrows tap-away puzzles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#2f9bff;--deep:#1f7fe0;--card:#fff;--txt:#10233f;--off:#dde4ef;--offt:#9aa7bb;--pink:#ff5a76;--sun:#ffc93c;--sky:#35c2ff;--lav:#a98bff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0d2f5c;--deep:#082245;--card:#132a4d;--txt:#eef4ff;--off:#22385e;--offt:#58719a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0d2f5c;--deep:#082245;--card:#132a4d;--txt:#eef4ff;--off:#22385e;--offt:#58719a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:#fff;font:600 16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+button{font:inherit;cursor:pointer;border:0;border-radius:16px;min-height:48px;padding:0 18px;color:#10233f;background:#fff;box-shadow:0 4px 0 rgba(0,0,0,.18)}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.18)}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{padding:12px 16px 6px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.lvl{font-size:22px;font-weight:700}
+.score{text-align:center;font-size:30px;font-weight:700;line-height:1}
+.score small{display:block;font-size:13px;font-weight:500;opacity:.85}
+.hearts{justify-self:end;display:flex;gap:4px}
+.hearts svg{width:26px;height:26px;fill:var(--pink);stroke:#fff;stroke-width:2;transition:transform .2s,opacity .2s}
+.hearts svg.off{fill:rgba(0,0,0,.2);stroke:rgba(255,255,255,.5);transform:scale(.8)}
+.bar{margin:4px 16px 0;height:10px;border-radius:6px;background:var(--deep);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--sun);border-radius:6px;transition:width .3s}
+.combo{text-align:center;height:22px;font-size:15px;color:var(--sun);margin-top:4px}
+#stage{flex:1;position:relative;touch-action:none}
+#stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+.pop{position:absolute;pointer-events:none;font-size:24px;font-weight:700;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25);transform:translate(-50%,-50%);animation:pop .8s ease-out forwards}
+.pop.bad{color:var(--pink)}
+@keyframes pop{to{transform:translate(-50%,-160%);opacity:0}}
+footer{display:flex;gap:10px;padding:8px 16px 14px}
+footer button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+footer svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<div id="app">
+  <header>
+    <div class="lvl" id="lvl">Level 1</div>
+    <div class="score"><span id="score">0</span><small>points</small></div>
+    <div class="hearts" id="hearts"></div>
+  </header>
+  <div class="bar"><i id="prog"></i></div>
+  <div class="combo" id="combo"></div>
+  <div id="stage"></div>
+  <footer>
+    <button id="bMenu" aria-label="Levels"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Levels</button>
+    <button id="bHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Hint −50</button>
+    <button id="bRestart" aria-label="Restart level"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>Retry</button>
+  </footer>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;display:none;place-items:center;padding:20px;background:rgba(6,20,45,.55);z-index:5}
+.ov.on{display:grid}
+.card{background:var(--card);color:var(--txt);border-radius:28px;padding:24px 20px;width:min(420px,100%);max-height:90dvh;overflow:auto;text-align:center;box-shadow:0 10px 0 rgba(0,0,0,.18)}
+.card h2{margin:0 0 4px;font-size:38px;line-height:1.05}
+.card p{margin:6px 0 14px;font-weight:500;opacity:.8}
+.card button{width:100%;margin-top:10px;font-size:20px;background:var(--pink);color:#fff}
+.card button.alt{background:var(--sky)}
+.stars{font-size:52px;letter-spacing:6px;color:var(--sun);line-height:1.1}
+.stars b{color:var(--off);font-weight:inherit}
+.big{font-size:44px;font-weight:700;color:var(--pink);line-height:1}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
+.grid button{margin:0;min-height:58px;padding:4px 0;font-size:20px;background:var(--sky);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;border-radius:14px}
+.grid button small{font-size:13px;color:var(--sun);letter-spacing:1px}
+.grid button.done{background:var(--lav)}
+.grid button:disabled{background:var(--off);color:var(--offt);box-shadow:none}
+.how{display:flex;gap:10px;justify-content:center;align-items:center;font-weight:500;font-size:15px;margin:8px 0 4px}
+.how span{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;font-size:20px}
+</style>
+<div class="ov" id="ovMenu"><div class="card">
+  <h2>Arrow maze</h2>
+  <p>Tap any line to send it slithering out headfirst. It only escapes if nothing sits in front of its arrowhead, so work out which line is free. Hitting another line costs a heart.</p>
+  <p id="totals"></p>
+  <button id="bPlay">Play</button>
+  <div class="grid" id="levels"></div>
+</div></div>
+
+<div class="ov" id="ovWin"><div class="card">
+  <h2 id="winTitle">Cleared!</h2>
+  <div class="stars" id="winStars"></div>
+  <div class="big" id="winScore">0</div>
+  <p id="winInfo"></p>
+  <button id="bNext">Next level</button>
+  <button class="alt" id="bWinMenu">Levels</button>
+</div></div>
+
+<div class="ov" id="ovFail"><div class="card">
+  <h2>Out of hearts</h2>
+  <p>Three crashes and the level resets. Follow each arrowhead to the edge before you tap.</p>
+  <button id="bRetry">Try again</button>
+  <button class="alt" id="bFailMenu">Levels</button>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+const PAL=[0xff5a76,0xffb020,0x2fb5ff,0x8f6bff,0x18c7a8,0xff7a3d,0xe85bd0];
+const NLEV=40,KEY='arrow-maze-v2';
+const HEART='<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3.1 4.5 6.7 4.5c2.1 0 3.9 1.2 5.3 3 1.4-1.8 3.2-3 5.3-3 3.6 0 5.8 3.7 4.3 7.2C19.5 16.4 12 21 12 21z"/></svg>';
+
+let save={unlocked:1,best:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.unlocked)save=s}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}};
+
+// ---------- level generation: snakes placed so the board is always solvable ----------
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(a,r){for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function spec(L){const t=Math.floor((L-1)/4);return{n:Math.min(12,5+t),minL:2+(L>6),maxL:Math.min(7,4+Math.floor(L/10))}}
+const dirOf=(a,b)=>DIRS.findIndex(([dx,dy])=>b[0]-a[0]===dx&&b[1]-a[1]===dy);
+// first cell ahead of the head that is taken (by another line or the line's own body), or null
+function hitAhead(occ,n,cells,d,self){
+  const[hx,hy]=cells[cells.length-1],[dx,dy]=DIRS[d];let x=hx+dx,y=hy+dy,k=1;
+  while(x>=0&&y>=0&&x<n&&y<n){
+    if(occ[y][x]>=0&&occ[y][x]!==self)return{x,y,k};
+    if(cells.some(c=>c[0]===x&&c[1]===y))return{x,y,k,own:true};
+    x+=dx;y+=dy;k++;
+  }
+  return null;
+}
+function generate(L){
+  const{n,minL,maxL}=spec(L),r=rng(L*7919+101),occ=Array.from({length:n},()=>Array(n).fill(-1)),snakes=[],rays=[];
+  const free=(x,y)=>x>=0&&y>=0&&x<n&&y<n&&occ[y][x]<0;
+  function walk(sx,sy,len){
+    const cells=[[sx,sy]],set=new Set([sx+','+sy]);let pd=-1;
+    while(cells.length<len){
+      const[x,y]=cells[cells.length-1];let ds=shuffle([0,1,2,3],r);
+      if(pd>=0&&r()<.35)ds=[pd,...ds.filter(d=>d!==pd)];
+      let ok=false;
+      for(const d of ds){const nx=x+DIRS[d][0],ny=y+DIRS[d][1];if(free(nx,ny)&&!set.has(nx+','+ny)){cells.push([nx,ny]);set.add(nx+','+ny);pd=d;ok=true;break}}
+      if(!ok)break;
+    }
+    return cells;
+  }
+  function candidate(lo,hi){
+    const starts=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(occ[y][x]<0)starts.push([x,y]);
+    if(!starts.length)return null;
+    const[sx,sy]=starts[Math.floor(r()*starts.length)];
+    const w=walk(sx,sy,lo+Math.floor(r()*(hi-lo+1)));if(w.length<2)return null;
+    for(const c of r()<.5?[w,[...w].reverse()]:[[...w].reverse(),w])
+      for(let k=c.length;k>=2;k--){const cc=c.slice(0,k),d=dirOf(cc[k-2],cc[k-1]);if(!hitAhead(occ,n,cc,d,-2))return{cells:cc,d}}
+    return null;
+  }
+  // a new line is removed before every older one, so prefer lines that sit in older lines' paths
+  const score=c=>{const set=new Set(c.cells.map(([x,y])=>x+','+y));let b=0;rays.forEach(rs=>{if(rs.some(k=>set.has(k)))b++});return b*3+c.cells.length*.3+r()};
+  let fails=0;
+  while(fails<60){
+    const filled=snakes.reduce((t,s)=>t+s.cells.length,0)/(n*n);
+    const lo=filled<.75?minL:2,hi=filled<.75?maxL:Math.max(3,minL);
+    let best=null,bs=-1;
+    for(let i=0;i<30;i++){const c=candidate(lo,hi);if(c){const v=score(c);if(v>bs){bs=v;best=c}}}
+    if(!best){fails+=6;continue}
+    if(filled>.9&&bs<3)fails++;
+    const id=snakes.length;best.cells.forEach(([x,y])=>occ[y][x]=id);
+    best.col=PAL[Math.floor(r()*PAL.length)];snakes.push(best);
+    const[hx,hy]=best.cells[best.cells.length-1],[dx,dy]=DIRS[best.d],rs=[];
+    for(let x=hx+dx,y=hy+dy;x>=0&&y>=0&&x<n&&y<n;x+=dx,y+=dy)rs.push(x+','+y);
+    rays.push(rs);
+  }
+  return{n,occ,snakes};
+}
+
+// ---------- three.js scene ----------
+const stage=$('stage');
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){try{renderer=new THREE.WebGLRenderer({alpha:true})}catch(e2){stage.innerHTML='<div class="err">This phone browser could not start 3D graphics (WebGL). Try opening the page in Safari or Chrome.</div>';throw e2}}
+renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(36,1,.1,300);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6a8cc0,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(5,16,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9});sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
+
+const R=.15,Y=.2;
+const headGeo=new THREE.ConeGeometry(.3,.42,20);headGeo.rotateZ(-Math.PI/2);
+const capGeo=new THREE.SphereGeometry(R,14,10);
+const ROT=[Math.PI/2,0,-Math.PI/2,Math.PI];
+
+let board=null,snakes=[],occ=null,N=5;
+const S={L:1,score:0,hearts:3,combo:0,total:0,left:0,over:false};
+const pos=(x,y)=>new THREE.Vector3(x-(N-1)/2,Y,y-(N-1)/2);
+
+function dotTexture(n){
+  const px=64,c=document.createElement('canvas');c.width=c.height=Math.min(2048,(n+.6)*px);
+  const g=c.getContext('2d'),u=c.width/(n+.6);g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#c9d8ee';for(let y=0;y<n;y++)for(let x=0;x<n;x++){g.beginPath();g.arc((x+.8)*u,(y+.8)*u,u*.07,0,7);g.fill()}
+  const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t;
+}
+
+function trajPoint(T,s){if(s<=0)return T[0].clone();const i=Math.floor(s);if(i>=T.length-1)return T[T.length-1].clone();return T[i].clone().lerp(T[i+1],s-i)}
+function shape(sn){
+  const a=sn.s,b=sn.s+sn.len-1,pts=[trajPoint(sn.T,a)];
+  for(let i=Math.ceil(a+.06);i<b-.06;i++)pts.push(sn.T[i].clone());
+  pts.push(trajPoint(sn.T,b));
+  const curve=new THREE.CatmullRomCurve3(pts,false,'centripetal');
+  if(sn.tube.geometry)sn.tube.geometry.dispose();
+  sn.tube.geometry=new THREE.TubeGeometry(curve,Math.max(8,sn.len*10),R,10,false);
+  sn.cap.position.copy(pts[0]);sn.head.position.copy(pts[pts.length-1]).addScaledVector(sn.dv,.12);
+}
+
+function clearBoard(){
+  if(!board)return;scene.remove(board);
+  board.traverse(o=>{if(o.geometry&&o.geometry!==headGeo&&o.geometry!==capGeo)o.geometry.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map&&m.map.dispose();m.dispose()})}});
+}
+function buildLevel(L){
+  clearBoard();
+  const lv=generate(L);N=lv.n;occ=lv.occ;
+  board=new THREE.Group();scene.add(board);
+  const side=new THREE.MeshStandardMaterial({color:0xe4eefc,roughness:.8});
+  const top=new THREE.MeshStandardMaterial({map:dotTexture(N),roughness:.85});
+  const slabGeo=new THREE.BoxGeometry(N+.6,.4,N+.6);slabGeo.translate(0,-.2,0);
+  const slab=new THREE.Mesh(slabGeo,[side,side,top,side,side,side]);slab.receiveShadow=true;board.add(slab);
+  snakes=lv.snakes.map((d,id)=>{
+    const len=d.cells.length,[dx,dy]=DIRS[d.d],[hx,hy]=d.cells[len-1];
+    let ray=0;{let x=hx+dx,y=hy+dy;while(x>=0&&y>=0&&x<N&&y<N){ray++;x+=dx;y+=dy}}
+    const T=d.cells.map(([x,y])=>pos(x,y));for(let k=1;k<=ray+len+3;k++)T.push(pos(hx+dx*k,hy+dy*k));
+    const mat=new THREE.MeshStandardMaterial({color:d.col,roughness:.4,emissive:0});
+    const grp=new THREE.Group(),tube=new THREE.Mesh(undefined,mat),head=new THREE.Mesh(headGeo,mat),cap=new THREE.Mesh(capGeo,mat);
+    tube.geometry=null;[tube,head,cap].forEach(m=>{m.castShadow=true});head.rotation.y=ROT[d.d];
+    grp.add(tube,head,cap);board.add(grp);
+    const sn={id,cells:d.cells,d:d.d,len,ray,T,s:0,mat,grp,tube,head,cap,dv:new THREE.Vector3(dx,0,dy),alive:true,busy:false};
+    shape(sn);return sn;
+  });
+  S.total=snakes.length;S.left=S.total;S.score=0;S.hearts=3;S.combo=0;S.over=false;S.L=L;
+  fit();hud();draw();
+}
+
+function fit(){
+  const w=stage.clientWidth||1,h=stage.clientHeight||1;
+  renderer.setSize(w,h,false);camera.aspect=w/h;
+  const vf=camera.fov*Math.PI/180,hf=2*Math.atan(Math.tan(vf/2)*camera.aspect),half=(N+1)/2;
+  const d=Math.max(half/Math.tan(hf/2),half*1.05/Math.tan(vf/2))+1;
+  camera.position.set(0,d*.95,d*.31);camera.lookAt(0,0,.1);camera.updateProjectionMatrix();
+}
+const ro=new ResizeObserver(()=>{fit();draw()});ro.observe(stage);
+addEventListener('resize',()=>{fit();draw()});
+
+// ---------- loop ----------
+const anims=[];let last=0;
+const anim=(dur,fn,done)=>anims.push({t0:performance.now(),dur,fn,done});
+function draw(){
+  const now=performance.now();last=now;
+  if(!stage.clientWidth||!stage.clientHeight)return;
+  if(renderer.domElement.width<2)fit();
+  for(let i=anims.length-1;i>=0;i--){const a=anims[i],p=Math.min(1,(now-a.t0)/a.dur);a.fn(p);if(p>=1){anims.splice(i,1);a.done&&a.done()}}
+  renderer.render(scene,camera);
+}
+(function loop(){draw();requestAnimationFrame(loop)})();
+setInterval(()=>{if(performance.now()-last>60)draw()},33);
+
+// ---------- sound + haptics ----------
+let ac=null;
+function beep(f,dur=.09,type='sine',vol=.12,slide=0){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(f*slide,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur)}catch(e){}
+}
+const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+
+// ---------- input: tap the board, pick the nearest line ----------
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),-Y),hitP=new THREE.Vector3();
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(S.over)return;
+  const r=renderer.domElement.getBoundingClientRect();
+  ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+  ray.setFromCamera(ptr,camera);
+  if(!ray.ray.intersectPlane(plane,hitP))return;
+  const gx=hitP.x+(N-1)/2,gy=hitP.z+(N-1)/2;let best=null,bd=.8;
+  for(let y=Math.round(gy)-1;y<=Math.round(gy)+1;y++)for(let x=Math.round(gx)-1;x<=Math.round(gx)+1;x++){
+    if(x<0||y<0||x>=N||y>=N||occ[y][x]<0)continue;
+    const dd=Math.hypot(x-gx,y-gy);if(dd<bd){bd=dd;best=snakes[occ[y][x]]}
+  }
+  if(best)tap(best,e.clientX-r.left,e.clientY-r.top);
+});
+
+function tap(sn,px,py){
+  if(!sn.alive||sn.busy)return;
+  const hit=hitAhead(occ,N,sn.cells,sn.d,sn.id);
+  if(!hit){
+    sn.alive=false;sn.cells.forEach(([x,y])=>occ[y][x]=-1);S.left--;S.combo++;
+    const mult=1+Math.min(S.combo-1,10)*.2,pts=Math.round((40+sn.len*15)*mult);S.score+=pts;
+    pop('+'+pts,px,py);beep(440+Math.min(S.combo,14)*40,.16,'triangle',.13,1.7);buzz(10);
+    const end=sn.len+sn.ray+.7;
+    anim(220+end*38,p=>{sn.s=end*Math.pow(p,1.5);shape(sn)},()=>{board.remove(sn.grp);sn.tube.geometry.dispose();sn.mat.dispose()});
+    hud();
+    if(S.left===0){S.over=true;setTimeout(win,700)}
+  }else{
+    sn.busy=true;S.hearts--;S.combo=0;S.score=Math.max(0,S.score-30);
+    pop('Crash!',px,py,true);beep(150,.25,'square',.08,.6);buzz([30,40,30]);
+    const adv=hit.k-1+.28,other=hit.own?sn:snakes[occ[hit.y][hit.x]];
+    sn.mat.emissive.setHex(0x6a0010);
+    anim(520,p=>{const k=p<.45?Math.sin(p/.45*Math.PI/2):Math.cos((p-.45)/.55*Math.PI/2);sn.s=adv*k;shape(sn)},
+      ()=>{sn.s=0;shape(sn);sn.mat.emissive.setHex(0);sn.busy=false});
+    if(other&&other!==sn)setTimeout(()=>{other.mat.emissive.setHex(0x6a0010);anim(300,p=>{},()=>other.mat.emissive.setHex(0))},220);
+    hud();
+    if(S.hearts<=0){S.over=true;setTimeout(()=>{beep(220,.4,'sawtooth',.07,.5);show('ovFail')},700)}
+  }
+}
+function pop(t,x,y,bad){const d=document.createElement('div');d.className='pop'+(bad?' bad':'');d.textContent=t;d.style.left=x+'px';d.style.top=y+'px';stage.appendChild(d);setTimeout(()=>d.remove(),850)}
+
+function hint(){
+  if(S.over)return;
+  const sn=snakes.find(a=>a.alive&&!a.busy&&!hitAhead(occ,N,a.cells,a.d,a.id));if(!sn)return;
+  S.score=Math.max(0,S.score-50);S.combo=0;hud();beep(880,.15,'sine',.1,1.3);
+  anim(1400,p=>sn.mat.emissive.setHex(Math.sin(p*Math.PI*4)>0?0x5a4a00:0),()=>sn.mat.emissive.setHex(0));
+}
+
+// ---------- UI ----------
+function hud(){
+  $('lvl').textContent='Level '+S.L;
+  $('score').textContent=S.score.toLocaleString();
+  $('hearts').innerHTML=[0,1,2].map(i=>HEART.replace('<svg','<svg class="'+(i<S.hearts?'':'off')+'"')).join('');
+  $('prog').style.width=(S.total?(S.total-S.left)/S.total*100:0)+'%';
+  $('combo').textContent=S.combo>1?'Combo ×'+(1+Math.min(S.combo-1,10)*.2).toFixed(1):S.left+' lines left';
+  snap();
+}
+function win(){
+  const bonus=S.hearts*300,final=S.score+bonus,prev=save.best[S.L],isBest=!prev||final>prev.score;
+  if(isBest)save.best[S.L]={score:final,stars:S.hearts};else if(S.hearts>prev.stars)prev.stars=S.hearts;
+  save.unlocked=Math.max(save.unlocked,Math.min(NLEV,S.L+1));persist();snap();
+  $('winTitle').textContent=S.L>=NLEV?'All levels done!':'Level '+S.L+' cleared';
+  $('winStars').innerHTML='★'.repeat(S.hearts)+'<b>'+'★'.repeat(3-S.hearts)+'</b>';
+  $('winScore').textContent=final.toLocaleString();
+  $('winInfo').textContent=S.total+' lines · heart bonus +'+bonus+(isBest?' · new best':' · best '+prev.score.toLocaleString());
+  $('bNext').style.display=S.L>=NLEV?'none':'';
+  [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.18,'triangle',.12),i*110));buzz(40);
+  show('ovWin');
+}
+function show(id){for(const o of document.querySelectorAll('.ov'))o.classList.toggle('on',o.id===id);if(id==='ovMenu')menu()}
+function hide(){for(const o of document.querySelectorAll('.ov'))o.classList.remove('on')}
+function menu(){
+  const vals=Object.values(save.best),tot=vals.reduce((s,b)=>s+b.score,0),st=vals.reduce((s,b)=>s+b.stars,0);
+  $('totals').textContent='Total score '+tot.toLocaleString()+' · '+st+' of '+NLEV*3+' stars · level '+save.unlocked+' unlocked';
+  $('bPlay').textContent=vals.length?'Continue · level '+save.unlocked:'Play';
+  $('levels').innerHTML=Array.from({length:NLEV},(_,i)=>{const L=i+1,b=save.best[L],lock=L>save.unlocked;
+    return '<button data-l="'+L+'" class="'+(b?'done':'')+'"'+(lock?' disabled aria-label="Level '+L+' locked"':'')+'>'+L+'<small>'+(b?'★'.repeat(b.stars)+'☆'.repeat(3-b.stars):(lock?'':'new'))+'</small></button>'}).join('');
+}
+const play=L=>{hide();buildLevel(L);setTimeout(()=>{fit();draw()},50)};
+$('levels').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)play(+b.dataset.l)});
+$('bPlay').onclick=()=>play(save.unlocked);
+$('bNext').onclick=()=>play(Math.min(NLEV,S.L+1));
+$('bRetry').onclick=$('bRestart').onclick=()=>play(S.L);
+$('bHint').onclick=hint;
+$('bMenu').onclick=$('bWinMenu').onclick=$('bFailMenu').onclick=()=>show('ovMenu');
+
+function snap(){window.claude?.hot?.snapshot?.(()=>({save,L:S.L}))}
+function start(d){
+  if(d&&d.save&&d.save.unlocked>save.unlocked){save=d.save;persist()}
+  buildLevel(d&&d.L?Math.min(d.L,save.unlocked):save.unlocked);
+  show('ovMenu');
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
