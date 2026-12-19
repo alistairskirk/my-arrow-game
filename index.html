@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Arrow maze</title>
-<meta name="claude:search" content="A 3D snake-arrow puzzle game for phones: the board is a maze of winding coloured lines, each ending in an arrowhead. Tap a line and it slithers off the board headfirst if nothing blocks its head; hit another line and you lose a heart. 40 levels on growing grids, with combos, stars and a saved score. Similar to Arrow Escape and snake arrows tap-away puzzles.">
+<meta name="claude:search" content="A 3D snake-arrow puzzle game for phones: the board is a maze of winding coloured lines, each ending in an arrowhead. Tap a line and it slithers off the board headfirst if nothing blocks its head; hit another line and you lose a heart. 40 levels on grids that grow to 25 by 50, with pinch zoom, with combos, stars and a saved score. Similar to Arrow Escape and snake arrows tap-away puzzles.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -102,28 +102,40 @@ footer svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.5
   <button class="alt" id="bFailMenu">Levels</button>
 </div></div>
 
+<style>
+.zoom{position:absolute;right:10px;top:8px;display:flex;flex-direction:column;gap:8px;z-index:2}
+.zoom button{width:44px;height:44px;min-height:44px;padding:0;border-radius:14px;font-size:24px;line-height:1;display:grid;place-items:center}
+.zoom svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+.tip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(6,20,45,.55);padding:6px 12px;border-radius:12px;font-size:14px;font-weight:500;pointer-events:none;white-space:nowrap;transition:opacity .4s}
+</style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
 const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
 const PAL=[0xff5a76,0xffb020,0x2fb5ff,0x8f6bff,0x18c7a8,0xff7a3d,0xe85bd0];
-const NLEV=40,KEY='arrow-maze-v2';
+const NLEV=40,KEY='arrow-maze-v3';
 const HEART='<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3.1 4.5 6.7 4.5c2.1 0 3.9 1.2 5.3 3 1.4-1.8 3.2-3 5.3-3 3.6 0 5.8 3.7 4.3 7.2C19.5 16.4 12 21 12 21z"/></svg>';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 let save={unlocked:1,best:{}};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.unlocked)save=s}catch(e){}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}};
 
-// ---------- level generation: snakes placed so the board is always solvable ----------
+// ---------- level generation: lines placed so the board is always solvable ----------
 function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function shuffle(a,r){for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function spec(L){const t=Math.floor((L-1)/4);return{n:Math.min(12,5+t),minL:2+(L>6),maxL:Math.min(7,4+Math.floor(L/10))}}
+// grid grows from 5x7 to 25x50 (portrait); lines get longer as it grows
+function spec(L){
+  const t=(L-1)/(NLEV-1),e=Math.pow(t,1.25);
+  const nx=Math.min(25,Math.round(5+20*e)),ny=Math.min(50,Math.round(nx*(1.4+.6*t)));
+  return{nx,ny,minL:2+Math.round(2*t),maxL:4+Math.round(8*t)};
+}
 const dirOf=(a,b)=>DIRS.findIndex(([dx,dy])=>b[0]-a[0]===dx&&b[1]-a[1]===dy);
-// first cell ahead of the head that is taken (by another line or the line's own body), or null
-function hitAhead(occ,n,cells,d,self){
+// first cell ahead of the head that is taken (by another line or its own body), or null
+function hitAhead(occ,nx,ny,cells,d,self){
   const[hx,hy]=cells[cells.length-1],[dx,dy]=DIRS[d];let x=hx+dx,y=hy+dy,k=1;
-  while(x>=0&&y>=0&&x<n&&y<n){
+  while(x>=0&&y>=0&&x<nx&&y<ny){
     if(occ[y][x]>=0&&occ[y][x]!==self)return{x,y,k};
     if(cells.some(c=>c[0]===x&&c[1]===y))return{x,y,k,own:true};
     x+=dx;y+=dy;k++;
@@ -131,45 +143,50 @@ function hitAhead(occ,n,cells,d,self){
   return null;
 }
 function generate(L){
-  const{n,minL,maxL}=spec(L),r=rng(L*7919+101),occ=Array.from({length:n},()=>Array(n).fill(-1)),snakes=[],rays=[];
-  const free=(x,y)=>x>=0&&y>=0&&x<n&&y<n&&occ[y][x]<0;
+  const{nx,ny,minL,maxL}=spec(L),r=rng(L*7919+101);
+  const occ=Array.from({length:ny},()=>Array(nx).fill(-1)),rayAt=Array.from({length:ny},()=>Array.from({length:nx},()=>[])),snakes=[];
+  const free=(x,y)=>x>=0&&y>=0&&x<nx&&y<ny&&occ[y][x]<0;
+  // fill from the centre outwards: inner lines go down first (cleared last), outer lines then cover their paths
+  let empty=[];for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)empty.push([x,y,Math.max(Math.abs(x-(nx-1)/2)/nx,Math.abs(y-(ny-1)/2)/ny)+r()*.12]);
+  empty.sort((p,q)=>p[2]-q[2]);
   function walk(sx,sy,len){
     const cells=[[sx,sy]],set=new Set([sx+','+sy]);let pd=-1;
     while(cells.length<len){
       const[x,y]=cells[cells.length-1];let ds=shuffle([0,1,2,3],r);
       if(pd>=0&&r()<.35)ds=[pd,...ds.filter(d=>d!==pd)];
       let ok=false;
-      for(const d of ds){const nx=x+DIRS[d][0],ny=y+DIRS[d][1];if(free(nx,ny)&&!set.has(nx+','+ny)){cells.push([nx,ny]);set.add(nx+','+ny);pd=d;ok=true;break}}
+      for(const d of ds){const X=x+DIRS[d][0],Y=y+DIRS[d][1];if(free(X,Y)&&!set.has(X+','+Y)){cells.push([X,Y]);set.add(X+','+Y);pd=d;ok=true;break}}
       if(!ok)break;
     }
     return cells;
   }
   function candidate(lo,hi){
-    const starts=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(occ[y][x]<0)starts.push([x,y]);
-    if(!starts.length)return null;
-    const[sx,sy]=starts[Math.floor(r()*starts.length)];
-    const w=walk(sx,sy,lo+Math.floor(r()*(hi-lo+1)));if(w.length<2)return null;
+    if(!empty.length)return null;
+    let s=null,i=0;while(i<empty.length&&!free(empty[i][0],empty[i][1]))i++;empty=empty.slice(i);if(!empty.length)return null;
+    const si=Math.floor(r()*Math.min(empty.length,10));s=empty[si];if(!free(s[0],s[1]))return null;
+    const drop=()=>{if((s[3]=(s[3]||0)+1)>=3)empty.splice(si,1);return null};
+    const w=walk(s[0],s[1],lo+Math.floor(r()*(hi-lo+1)));if(w.length<2)return drop();
     for(const c of r()<.5?[w,[...w].reverse()]:[[...w].reverse(),w])
-      for(let k=c.length;k>=2;k--){const cc=c.slice(0,k),d=dirOf(cc[k-2],cc[k-1]);if(!hitAhead(occ,n,cc,d,-2))return{cells:cc,d}}
-    return null;
+      for(let k=c.length;k>=2;k--){const cc=c.slice(0,k),d=dirOf(cc[k-2],cc[k-1]);if(!hitAhead(occ,nx,ny,cc,d,-2))return{cells:cc,d}}
+    return drop();
   }
-  // a new line is removed before every older one, so prefer lines that sit in older lines' paths
-  const score=c=>{const set=new Set(c.cells.map(([x,y])=>x+','+y));let b=0;rays.forEach(rs=>{if(rs.some(k=>set.has(k)))b++});return b*3+c.cells.length*.3+r()};
-  let fails=0;
-  while(fails<60){
-    const filled=snakes.reduce((t,s)=>t+s.cells.length,0)/(n*n);
+  // a newer line is cleared before every older one, so prefer lines that sit in older lines' paths
+  const score=c=>{const ids=new Set();c.cells.forEach(([x,y])=>rayAt[y][x].forEach(i=>ids.add(i)));return ids.size*3+c.cells.length*.3+r()};
+  let fails=0,placed=0;
+  const total=nx*ny,tries=total>400?16:30;
+  while(fails<60+total/4){
+    const filled=placed/total;
     const lo=filled<.75?minL:2,hi=filled<.75?maxL:Math.max(3,minL);
     let best=null,bs=-1;
-    for(let i=0;i<30;i++){const c=candidate(lo,hi);if(c){const v=score(c);if(v>bs){bs=v;best=c}}}
-    if(!best){fails+=6;continue}
+    for(let i=0;i<tries;i++){const c=candidate(lo,hi);if(c){const v=score(c);if(v>bs){bs=v;best=c}}}
+    if(!best){fails+=1;if(!empty.length)break;continue}
     if(filled>.9&&bs<3)fails++;
-    const id=snakes.length;best.cells.forEach(([x,y])=>occ[y][x]=id);
+    const id=snakes.length;best.cells.forEach(([x,y])=>occ[y][x]=id);placed+=best.cells.length;
     best.col=PAL[Math.floor(r()*PAL.length)];snakes.push(best);
-    const[hx,hy]=best.cells[best.cells.length-1],[dx,dy]=DIRS[best.d],rs=[];
-    for(let x=hx+dx,y=hy+dy;x>=0&&y>=0&&x<n&&y<n;x+=dx,y+=dy)rs.push(x+','+y);
-    rays.push(rs);
+    const[hx,hy]=best.cells[best.cells.length-1],[dx,dy]=DIRS[best.d];
+    for(let x=hx+dx,y=hy+dy;x>=0&&y>=0&&x<nx&&y<ny;x+=dx,y+=dy)rayAt[y][x].push(id);
   }
-  return{n,occ,snakes};
+  return{nx,ny,occ,snakes};
 }
 
 // ---------- three.js scene ----------
@@ -177,27 +194,27 @@ const stage=$('stage');
 let renderer;
 try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){try{renderer=new THREE.WebGLRenderer({alpha:true})}catch(e2){stage.innerHTML='<div class="err">This phone browser could not start 3D graphics (WebGL). Try opening the page in Safari or Chrome.</div>';throw e2}}
 renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(36,1,.1,300);
-scene.add(new THREE.HemisphereLight(0xffffff,0x6a8cc0,.85));
-const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(5,16,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
-Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9});sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
+stage.insertAdjacentHTML('beforeend','<div class="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zFit" aria-label="Fit board"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div><div class="tip" id="tip">Pinch to zoom · drag to move</div>');
+const scene=new THREE.Scene();
+const camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,500);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6a8cc0,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(5,16,8);scene.add(sun);
 
-const R=.15,Y=.2;
-const headGeo=new THREE.ConeGeometry(.3,.42,20);headGeo.rotateZ(-Math.PI/2);
-const capGeo=new THREE.SphereGeometry(R,14,10);
+const R=.075,Y=.12,EL=68*Math.PI/180,SE=Math.sin(EL);
+const headGeo=new THREE.ConeGeometry(.19,.3,14);headGeo.rotateZ(-Math.PI/2);
+const capGeo=new THREE.SphereGeometry(R,10,8);
 const ROT=[Math.PI/2,0,-Math.PI/2,Math.PI];
 
-let board=null,snakes=[],occ=null,N=5;
+let board=null,snakes=[],occ=null,NX=5,NY=7,dirty=true;
 const S={L:1,score:0,hearts:3,combo:0,total:0,left:0,over:false};
-const pos=(x,y)=>new THREE.Vector3(x-(N-1)/2,Y,y-(N-1)/2);
+const pos=(x,y)=>new THREE.Vector3(x-(NX-1)/2,Y,y-(NY-1)/2);
 
-function dotTexture(n){
-  const px=64,c=document.createElement('canvas');c.width=c.height=Math.min(2048,(n+.6)*px);
-  const g=c.getContext('2d'),u=c.width/(n+.6);g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);
-  g.fillStyle='#c9d8ee';for(let y=0;y<n;y++)for(let x=0;x<n;x++){g.beginPath();g.arc((x+.8)*u,(y+.8)*u,u*.07,0,7);g.fill()}
-  const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t;
+function dotTexture(){
+  const u=Math.min(48,2040/(NY+.6)),c=document.createElement('canvas');c.width=Math.round((NX+.6)*u);c.height=Math.round((NY+.6)*u);
+  const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#c9d8ee';for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){g.beginPath();g.arc((x+.8)*u,(y+.8)*u,Math.max(1.2,u*.06),0,7);g.fill()}
+  const t=new THREE.CanvasTexture(c);t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t;
 }
 
 function trajPoint(T,s){if(s<=0)return T[0].clone();const i=Math.floor(s);if(i>=T.length-1)return T[T.length-1].clone();return T[i].clone().lerp(T[i+1],s-i)}
@@ -207,56 +224,75 @@ function shape(sn){
   pts.push(trajPoint(sn.T,b));
   const curve=new THREE.CatmullRomCurve3(pts,false,'centripetal');
   if(sn.tube.geometry)sn.tube.geometry.dispose();
-  sn.tube.geometry=new THREE.TubeGeometry(curve,Math.max(8,sn.len*10),R,10,false);
-  sn.cap.position.copy(pts[0]);sn.head.position.copy(pts[pts.length-1]).addScaledVector(sn.dv,.12);
+  sn.tube.geometry=new THREE.TubeGeometry(curve,Math.max(6,sn.len*6),R,6,false);
+  sn.cap.position.copy(pts[0]);sn.head.position.copy(pts[pts.length-1]).addScaledVector(sn.dv,.08);
+  dirty=true;
 }
 
 function clearBoard(){
   if(!board)return;scene.remove(board);
-  board.traverse(o=>{if(o.geometry&&o.geometry!==headGeo&&o.geometry!==capGeo)o.geometry.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map&&m.map.dispose();m.dispose()})}});
+  board.traverse(o=>{if(o.geometry&&o.geometry!==headGeo&&o.geometry!==capGeo)o.geometry.dispose();if(o.material)[].concat(o.material).forEach(m=>{m.map&&m.map.dispose();m.dispose()})});
 }
 function buildLevel(L){
   clearBoard();
-  const lv=generate(L);N=lv.n;occ=lv.occ;
+  const lv=generate(L);NX=lv.nx;NY=lv.ny;occ=lv.occ;
   board=new THREE.Group();scene.add(board);
-  const side=new THREE.MeshStandardMaterial({color:0xe4eefc,roughness:.8});
-  const top=new THREE.MeshStandardMaterial({map:dotTexture(N),roughness:.85});
-  const slabGeo=new THREE.BoxGeometry(N+.6,.4,N+.6);slabGeo.translate(0,-.2,0);
-  const slab=new THREE.Mesh(slabGeo,[side,side,top,side,side,side]);slab.receiveShadow=true;board.add(slab);
+  const side=new THREE.MeshStandardMaterial({color:0xe4eefc,roughness:.8}),top=new THREE.MeshStandardMaterial({map:dotTexture(),roughness:.9});
+  const slabGeo=new THREE.BoxGeometry(NX+.6,.3,NY+.6);slabGeo.translate(0,-.15,0);
+  board.add(new THREE.Mesh(slabGeo,[side,side,top,side,side,side]));
   snakes=lv.snakes.map((d,id)=>{
     const len=d.cells.length,[dx,dy]=DIRS[d.d],[hx,hy]=d.cells[len-1];
-    let ray=0;{let x=hx+dx,y=hy+dy;while(x>=0&&y>=0&&x<N&&y<N){ray++;x+=dx;y+=dy}}
+    let ray=0;for(let x=hx+dx,y=hy+dy;x>=0&&y>=0&&x<NX&&y<NY;x+=dx,y+=dy)ray++;
     const T=d.cells.map(([x,y])=>pos(x,y));for(let k=1;k<=ray+len+3;k++)T.push(pos(hx+dx*k,hy+dy*k));
-    const mat=new THREE.MeshStandardMaterial({color:d.col,roughness:.4,emissive:0});
+    const mat=new THREE.MeshStandardMaterial({color:d.col,roughness:.45,emissive:0});
     const grp=new THREE.Group(),tube=new THREE.Mesh(undefined,mat),head=new THREE.Mesh(headGeo,mat),cap=new THREE.Mesh(capGeo,mat);
-    tube.geometry=null;[tube,head,cap].forEach(m=>{m.castShadow=true});head.rotation.y=ROT[d.d];
-    grp.add(tube,head,cap);board.add(grp);
+    tube.geometry=null;head.rotation.y=ROT[d.d];grp.add(tube,head,cap);board.add(grp);
     const sn={id,cells:d.cells,d:d.d,len,ray,T,s:0,mat,grp,tube,head,cap,dv:new THREE.Vector3(dx,0,dy),alive:true,busy:false};
     shape(sn);return sn;
   });
   S.total=snakes.length;S.left=S.total;S.score=0;S.hearts=3;S.combo=0;S.over=false;S.L=L;
-  fit();hud();draw();
+  fit(true);hud();draw();
+  const tip=$('tip');tip.style.opacity=NX>9?1:0;if(NX>9)setTimeout(()=>tip.style.opacity=0,3500);
 }
 
-function fit(){
+// ---------- camera: fit, pan, zoom ----------
+const camT=new THREE.Vector3();let zoom=40,fitZoom=40,maxZoom=110;
+function clampT(){
+  const w=stage.clientWidth||1,h=stage.clientHeight||1,bx=Math.max(0,(NX+.6)/2-w/zoom/2+.5),bz=Math.max(0,(NY+.6)/2-h/(zoom*SE)/2+.5);
+  camT.x=clamp(camT.x,-bx,bx);camT.z=clamp(camT.z,-bz,bz);
+}
+function applyCam(){
   const w=stage.clientWidth||1,h=stage.clientHeight||1;
-  renderer.setSize(w,h,false);camera.aspect=w/h;
-  const vf=camera.fov*Math.PI/180,hf=2*Math.atan(Math.tan(vf/2)*camera.aspect),half=(N+1)/2;
-  const d=Math.max(half/Math.tan(hf/2),half*1.05/Math.tan(vf/2))+1;
-  camera.position.set(0,d*.95,d*.31);camera.lookAt(0,0,.1);camera.updateProjectionMatrix();
+  Object.assign(camera,{left:-w/2,right:w/2,top:h/2,bottom:-h/2,zoom});clampT();
+  camera.position.set(camT.x,100*SE,camT.z+100*Math.cos(EL));camera.lookAt(camT.x,0,camT.z);camera.updateProjectionMatrix();dirty=true;
 }
-const ro=new ResizeObserver(()=>{fit();draw()});ro.observe(stage);
-addEventListener('resize',()=>{fit();draw()});
+function fit(reset){
+  const w=stage.clientWidth||1,h=stage.clientHeight||1;renderer.setSize(w,h,false);
+  fitZoom=Math.min(w/(NX+1),h/((NY+1)*SE+.8));maxZoom=Math.max(fitZoom,70);
+  if(reset){zoom=fitZoom;camT.set(0,0,0)}zoom=clamp(zoom,fitZoom,maxZoom);applyCam();
+}
+const ro=new ResizeObserver(()=>{fit(false);draw()});ro.observe(stage);
+addEventListener('resize',()=>{fit(false);draw()});
 
-// ---------- loop ----------
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),-Y);
+function worldAt(cx,cy){
+  const r=renderer.domElement.getBoundingClientRect();ndc.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1);
+  ray.setFromCamera(ndc,camera);const p=new THREE.Vector3();return ray.ray.intersectPlane(plane,p)?p:null;
+}
+function zoomAt(cx,cy,nz){const a=worldAt(cx,cy);zoom=clamp(nz,fitZoom,maxZoom);applyCam();const b=worldAt(cx,cy);if(a&&b){camT.x+=a.x-b.x;camT.z+=a.z-b.z;applyCam()}}
+function zoomCenter(f){const r=stage.getBoundingClientRect();zoomAt(r.left+r.width/2,r.top+r.height/2,zoom*f)}
+$('zIn').onclick=()=>zoomCenter(1.6);$('zOut').onclick=()=>zoomCenter(1/1.6);$('zFit').onclick=()=>fit(true);
+
+// ---------- loop (draws only when something changed) ----------
 const anims=[];let last=0;
 const anim=(dur,fn,done)=>anims.push({t0:performance.now(),dur,fn,done});
 function draw(){
   const now=performance.now();last=now;
   if(!stage.clientWidth||!stage.clientHeight)return;
-  if(renderer.domElement.width<2)fit();
+  if(renderer.domElement.width<2)fit(false);
+  if(anims.length)dirty=true;
   for(let i=anims.length-1;i>=0;i--){const a=anims[i],p=Math.min(1,(now-a.t0)/a.dur);a.fn(p);if(p>=1){anims.splice(i,1);a.done&&a.done()}}
-  renderer.render(scene,camera);
+  if(!dirty)return;dirty=false;renderer.render(scene,camera);
 }
 (function loop(){draw();requestAnimationFrame(loop)})();
 setInterval(()=>{if(performance.now()-last>60)draw()},33);
@@ -270,52 +306,74 @@ function beep(f,dur=.09,type='sine',vol=.12,slide=0){
 }
 const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
 
-// ---------- input: tap the board, pick the nearest line ----------
-const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),-Y),hitP=new THREE.Vector3();
-renderer.domElement.addEventListener('pointerdown',e=>{
+// ---------- touch: tap a line, drag to pan, pinch to zoom ----------
+const el=renderer.domElement,P=new Map();let G=null;
+const mid=()=>{const a=[...P.values()];return{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}};
+el.addEventListener('pointerdown',e=>{
+  try{el.setPointerCapture(e.pointerId)}catch(_){}
+  P.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,t:performance.now()});
+  if(P.size===1)G={mode:'tap',anchor:worldAt(e.clientX,e.clientY)};
+  else if(P.size===2){const m=mid();G={mode:'pinch',d0:m.d||1,z0:zoom,anchor:worldAt(m.x,m.y)}}
+});
+el.addEventListener('pointermove',e=>{
+  const p=P.get(e.pointerId);if(!p||!G)return;p.x=e.clientX;p.y=e.clientY;
+  if(G.mode==='tap'&&Math.hypot(p.x-p.sx,p.y-p.sy)>9)G.mode='pan';
+  if(G.mode==='pan'&&G.anchor){const b=worldAt(p.x,p.y);if(b){camT.x+=G.anchor.x-b.x;camT.z+=G.anchor.z-b.z;applyCam()}}
+  if(G.mode==='pinch'&&P.size===2){const m=mid();zoom=clamp(G.z0*m.d/G.d0,fitZoom,maxZoom);applyCam();const b=worldAt(m.x,m.y);if(G.anchor&&b){camT.x+=G.anchor.x-b.x;camT.z+=G.anchor.z-b.z;applyCam()}}
+});
+function up(e){
+  const p=P.get(e.pointerId);if(!p)return;
+  if(G&&G.mode==='tap'&&P.size===1&&performance.now()-p.t<700)tapAt(p.x,p.y);
+  P.delete(e.pointerId);
+  if(P.size===1){const q=[...P.values()][0];G={mode:'pan',anchor:worldAt(q.x,q.y)}}else if(!P.size)G=null;
+}
+el.addEventListener('pointerup',up);el.addEventListener('pointercancel',e=>{P.delete(e.pointerId);if(!P.size)G=null});
+el.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,zoom*Math.exp(-e.deltaY*.0015))},{passive:false});
+
+function tapAt(cx,cy){
   if(S.over)return;
-  const r=renderer.domElement.getBoundingClientRect();
-  ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
-  ray.setFromCamera(ptr,camera);
-  if(!ray.ray.intersectPlane(plane,hitP))return;
-  const gx=hitP.x+(N-1)/2,gy=hitP.z+(N-1)/2;let best=null,bd=.8;
+  const w=worldAt(cx,cy);if(!w)return;
+  const gx=w.x+(NX-1)/2,gy=w.z+(NY-1)/2;let best=null,bd=.75;
   for(let y=Math.round(gy)-1;y<=Math.round(gy)+1;y++)for(let x=Math.round(gx)-1;x<=Math.round(gx)+1;x++){
-    if(x<0||y<0||x>=N||y>=N||occ[y][x]<0)continue;
+    if(x<0||y<0||x>=NX||y>=NY||occ[y][x]<0)continue;
     const dd=Math.hypot(x-gx,y-gy);if(dd<bd){bd=dd;best=snakes[occ[y][x]]}
   }
-  if(best)tap(best,e.clientX-r.left,e.clientY-r.top);
-});
+  const r=stage.getBoundingClientRect();
+  if(best)tap(best,cx-r.left,cy-r.top);
+}
 
 function tap(sn,px,py){
   if(!sn.alive||sn.busy)return;
-  const hit=hitAhead(occ,N,sn.cells,sn.d,sn.id);
+  const hit=hitAhead(occ,NX,NY,sn.cells,sn.d,sn.id);
   if(!hit){
     sn.alive=false;sn.cells.forEach(([x,y])=>occ[y][x]=-1);S.left--;S.combo++;
     const mult=1+Math.min(S.combo-1,10)*.2,pts=Math.round((40+sn.len*15)*mult);S.score+=pts;
     pop('+'+pts,px,py);beep(440+Math.min(S.combo,14)*40,.16,'triangle',.13,1.7);buzz(10);
     const end=sn.len+sn.ray+.7;
-    anim(220+end*38,p=>{sn.s=end*Math.pow(p,1.5);shape(sn)},()=>{board.remove(sn.grp);sn.tube.geometry.dispose();sn.mat.dispose()});
+    anim(Math.min(1500,250+end*24),p=>{sn.s=end*Math.pow(p,1.5);shape(sn)},()=>{board.remove(sn.grp);sn.tube.geometry.dispose();sn.mat.dispose();dirty=true});
     hud();
-    if(S.left===0){S.over=true;setTimeout(win,700)}
+    if(S.left===0){S.over=true;setTimeout(win,900)}
   }else{
     sn.busy=true;S.hearts--;S.combo=0;S.score=Math.max(0,S.score-30);
     pop('Crash!',px,py,true);beep(150,.25,'square',.08,.6);buzz([30,40,30]);
-    const adv=hit.k-1+.28,other=hit.own?sn:snakes[occ[hit.y][hit.x]];
+    const adv=hit.k-1+.3,other=hit.own?sn:snakes[occ[hit.y][hit.x]];
     sn.mat.emissive.setHex(0x6a0010);
-    anim(520,p=>{const k=p<.45?Math.sin(p/.45*Math.PI/2):Math.cos((p-.45)/.55*Math.PI/2);sn.s=adv*k;shape(sn)},
+    anim(Math.min(900,420+hit.k*25),p=>{const k=p<.45?Math.sin(p/.45*Math.PI/2):Math.cos((p-.45)/.55*Math.PI/2);sn.s=adv*k;shape(sn)},
       ()=>{sn.s=0;shape(sn);sn.mat.emissive.setHex(0);sn.busy=false});
-    if(other&&other!==sn)setTimeout(()=>{other.mat.emissive.setHex(0x6a0010);anim(300,p=>{},()=>other.mat.emissive.setHex(0))},220);
+    if(other&&other!==sn)setTimeout(()=>{other.mat.emissive.setHex(0x6a0010);anim(350,()=>{},()=>other.mat.emissive.setHex(0))},250);
     hud();
-    if(S.hearts<=0){S.over=true;setTimeout(()=>{beep(220,.4,'sawtooth',.07,.5);show('ovFail')},700)}
+    if(S.hearts<=0){S.over=true;setTimeout(()=>{beep(220,.4,'sawtooth',.07,.5);show('ovFail')},900)}
   }
 }
 function pop(t,x,y,bad){const d=document.createElement('div');d.className='pop'+(bad?' bad':'');d.textContent=t;d.style.left=x+'px';d.style.top=y+'px';stage.appendChild(d);setTimeout(()=>d.remove(),850)}
 
 function hint(){
   if(S.over)return;
-  const sn=snakes.find(a=>a.alive&&!a.busy&&!hitAhead(occ,N,a.cells,a.d,a.id));if(!sn)return;
+  const free=snakes.filter(a=>a.alive&&!a.busy&&!hitAhead(occ,NX,NY,a.cells,a.d,a.id));if(!free.length)return;
+  const sn=free[Math.floor(Math.random()*free.length)];
   S.score=Math.max(0,S.score-50);S.combo=0;hud();beep(880,.15,'sine',.1,1.3);
-  anim(1400,p=>sn.mat.emissive.setHex(Math.sin(p*Math.PI*4)>0?0x5a4a00:0),()=>sn.mat.emissive.setHex(0));
+  if(NX>9){const h=sn.T[Math.floor(sn.len/2)];zoom=Math.max(zoom,Math.min(maxZoom,45));camT.set(h.x,0,h.z);applyCam()}
+  anim(1600,p=>sn.mat.emissive.setHex(Math.sin(p*Math.PI*5)>0?0x6a5600:0),()=>sn.mat.emissive.setHex(0));
 }
 
 // ---------- UI ----------
@@ -324,17 +382,17 @@ function hud(){
   $('score').textContent=S.score.toLocaleString();
   $('hearts').innerHTML=[0,1,2].map(i=>HEART.replace('<svg','<svg class="'+(i<S.hearts?'':'off')+'"')).join('');
   $('prog').style.width=(S.total?(S.total-S.left)/S.total*100:0)+'%';
-  $('combo').textContent=S.combo>1?'Combo ×'+(1+Math.min(S.combo-1,10)*.2).toFixed(1):S.left+' lines left';
+  $('combo').textContent=S.combo>1?'Combo ×'+(1+Math.min(S.combo-1,10)*.2).toFixed(1):S.left+' lines left · '+NX+'×'+NY;
   snap();
 }
 function win(){
-  const bonus=S.hearts*300,final=S.score+bonus,prev=save.best[S.L],isBest=!prev||final>prev.score;
+  const bonus=S.hearts*300+S.total*10,final=S.score+bonus,prev=save.best[S.L],isBest=!prev||final>prev.score;
   if(isBest)save.best[S.L]={score:final,stars:S.hearts};else if(S.hearts>prev.stars)prev.stars=S.hearts;
   save.unlocked=Math.max(save.unlocked,Math.min(NLEV,S.L+1));persist();snap();
   $('winTitle').textContent=S.L>=NLEV?'All levels done!':'Level '+S.L+' cleared';
   $('winStars').innerHTML='★'.repeat(S.hearts)+'<b>'+'★'.repeat(3-S.hearts)+'</b>';
   $('winScore').textContent=final.toLocaleString();
-  $('winInfo').textContent=S.total+' lines · heart bonus +'+bonus+(isBest?' · new best':' · best '+prev.score.toLocaleString());
+  $('winInfo').textContent=S.total+' lines on '+NX+'×'+NY+' · bonus +'+bonus+(isBest?' · new best':' · best '+prev.score.toLocaleString());
   $('bNext').style.display=S.L>=NLEV?'none':'';
   [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.18,'triangle',.12),i*110));buzz(40);
   show('ovWin');
@@ -348,7 +406,7 @@ function menu(){
   $('levels').innerHTML=Array.from({length:NLEV},(_,i)=>{const L=i+1,b=save.best[L],lock=L>save.unlocked;
     return '<button data-l="'+L+'" class="'+(b?'done':'')+'"'+(lock?' disabled aria-label="Level '+L+' locked"':'')+'>'+L+'<small>'+(b?'★'.repeat(b.stars)+'☆'.repeat(3-b.stars):(lock?'':'new'))+'</small></button>'}).join('');
 }
-const play=L=>{hide();buildLevel(L);setTimeout(()=>{fit();draw()},50)};
+const play=L=>{hide();buildLevel(L);setTimeout(()=>{fit(true);draw()},50)};
 $('levels').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)play(+b.dataset.l)});
 $('bPlay').onclick=()=>play(save.unlocked);
 $('bNext').onclick=()=>play(Math.min(NLEV,S.L+1));
